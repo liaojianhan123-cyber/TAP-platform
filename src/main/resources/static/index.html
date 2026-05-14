@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>TAP 平台服务计算框架 · 控制台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        body { background:#f6f7fb; }
+        .navbar-brand { font-weight:600; letter-spacing:1px; }
+        .pill { font-size:.75rem; padding:.2rem .55rem; border-radius:.5rem; }
+        .pill-running   { background:#d1f7d1; color:#125c12; }
+        .pill-stopped   { background:#eee;    color:#666;    }
+        .pill-failed    { background:#fde0e0; color:#a3231a; }
+        .pill-starting  { background:#fff4d5; color:#7a5c00; }
+        .pill-cb-CLOSED  { background:#d1f7d1; color:#125c12; }
+        .pill-cb-OPEN    { background:#fde0e0; color:#a3231a; }
+        .pill-cb-HALF_OPEN { background:#fff4d5; color:#7a5c00; }
+        .card-section { border:none; box-shadow:0 2px 10px rgba(0,0,0,.05); }
+        .metric-num { font-size:1.4rem; font-weight:600; }
+        .table thead { font-size:.85rem; color:#666; }
+        .table td, .table th { vertical-align: middle; }
+        .live-dot { width:8px; height:8px; border-radius:50%; background:#22c55e; display:inline-block; margin-right:5px; animation:pulse 1.5s infinite; }
+        @keyframes pulse { 0%{opacity:1} 50%{opacity:.4} 100%{opacity:1} }
+        pre.log-box { background:#1e1e2e; color:#cdd6f4; padding:.7rem 1rem; border-radius:.5rem; font-size:.78rem; max-height:340px; overflow:auto; }
+    </style>
+</head>
+<body>
+
+<nav class="navbar navbar-dark bg-dark mb-4">
+    <div class="container-fluid">
+        <span class="navbar-brand">⚙️ TAP 平台服务计算框架</span>
+        <span class="text-light small"><span class="live-dot"></span>API: /tap · 实时数据</span>
+    </div>
+</nav>
+
+<div class="container-fluid">
+    <ul class="nav nav-tabs" id="mainTab">
+        <li class="nav-item"><a class="nav-link active" data-bs-toggle="tab" href="#tab-rules">📜 规则管理</a></li>
+        <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab-services">🛠️ 微服务</a></li>
+        <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab-governor">🛡️ 服务治理</a></li>
+        <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab-monitor">📈 监控仪表盘</a></li>
+    </ul>
+
+    <div class="tab-content py-4">
+
+        <!-- ============ Tab 1: 规则 ============ -->
+        <div class="tab-pane fade show active" id="tab-rules">
+            <div class="card card-section">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="mb-0">规则列表</h5>
+                        <button class="btn btn-primary btn-sm" onclick="openRuleModal()">+ 新建规则</button>
+                    </div>
+                    <table class="table table-hover">
+                        <thead><tr>
+                            <th>ID</th><th>名称</th><th>触发条件</th><th>动作</th><th>频率</th><th>启用</th><th>操作</th>
+                        </tr></thead>
+                        <tbody id="rulesTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ============ Tab 2: 微服务 ============ -->
+        <div class="tab-pane fade" id="tab-services">
+            <div class="card card-section">
+                <div class="card-body">
+                    <h5>已部署微服务</h5>
+                    <table class="table table-hover">
+                        <thead><tr>
+                            <th>ID</th><th>名称</th><th>接口</th><th>版本</th><th>权重</th><th>状态</th><th>操作</th>
+                        </tr></thead>
+                        <tbody id="servicesTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div id="invokeResult"></div>
+        </div>
+
+        <!-- ============ Tab 3: 治理 ============ -->
+        <div class="tab-pane fade" id="tab-governor">
+            <div class="row g-3 mb-3">
+                <div class="col-md-3">
+                    <label class="form-label small">选择服务</label>
+                    <select id="govServiceSel" class="form-select form-select-sm" onchange="govPickService()"></select>
+                </div>
+                <div class="col-md-9 text-end align-self-end">
+                    <button class="btn btn-outline-primary btn-sm" onclick="govRefresh()">立即刷新</button>
+                    <button class="btn btn-warning btn-sm" onclick="invokeOnce()">单次调用</button>
+                    <button class="btn btn-danger btn-sm" onclick="invokeBatch(50)">压测 50 次</button>
+                </div>
+            </div>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <div class="card card-section">
+                        <div class="card-body">
+                            <h6>🔌 熔断器</h6>
+                            <div class="d-flex justify-content-between"><span>状态</span><span id="cbState" class="pill pill-cb-CLOSED">-</span></div>
+                            <div class="d-flex justify-content-between mt-2"><span>失败率</span><span id="cbFR" class="metric-num">-</span></div>
+                            <div class="d-flex justify-content-between"><span>成功 / 失败</span><span id="cbCalls" class="metric-num">-</span></div>
+                            <div class="d-flex justify-content-between"><span>被拒</span><span id="cbReject" class="metric-num">-</span></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card card-section">
+                        <div class="card-body">
+                            <h6>💧 限流器(令牌桶)</h6>
+                            <div class="d-flex justify-content-between"><span>可用令牌</span><span id="rlAvail" class="metric-num">-</span></div>
+                            <div class="d-flex justify-content-between mt-2"><span>等待线程</span><span id="rlWait" class="metric-num">-</span></div>
+                            <div class="d-flex justify-content-between"><span>限流速率</span><span id="rlRate" class="metric-num">-</span></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card card-section">
+                        <div class="card-body">
+                            <h6>🔁 重试</h6>
+                            <div class="d-flex justify-content-between"><span>0次成</span><span id="rtS0" class="metric-num">-</span></div>
+                            <div class="d-flex justify-content-between mt-2"><span>重试后成</span><span id="rtSR" class="metric-num">-</span></div>
+                            <div class="d-flex justify-content-between"><span>失败(含重试)</span><span id="rtF" class="metric-num">-</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card card-section mt-3">
+                <div class="card-body">
+                    <h6 class="mb-3">治理参数配置</h6>
+                    <form id="govForm" class="row g-2">
+                        <div class="col-md-2"><label class="form-label small">熔断阈值(%)</label><input type="number" class="form-control form-control-sm" name="cbThreshold" value="50"></div>
+                        <div class="col-md-2"><label class="form-label small">窗口大小</label><input type="number" class="form-control form-control-sm" name="cbWindowSize" value="10"></div>
+                        <div class="col-md-2"><label class="form-label small">恢复时间(ms)</label><input type="number" class="form-control form-control-sm" name="cbRecoveryTimeMs" value="10000"></div>
+                        <div class="col-md-2"><label class="form-label small">限流速率/周期</label><input type="number" class="form-control form-control-sm" name="rlLimitForPeriod" value="50"></div>
+                        <div class="col-md-2"><label class="form-label small">周期(ms)</label><input type="number" class="form-control form-control-sm" name="rlRefreshPeriodMs" value="1000"></div>
+                        <div class="col-md-2"><label class="form-label small">最大重试</label><input type="number" class="form-control form-control-sm" name="rtMaxAttempts" value="3"></div>
+                        <div class="col-md-12 text-end mt-2"><button class="btn btn-primary btn-sm" type="button" onclick="govSaveConfig()">保存治理配置</button></div>
+                    </form>
+                </div>
+            </div>
+
+            <div id="invokeBatchResult" class="mt-3"></div>
+        </div>
+
+        <!-- ============ Tab 4: 监控 ============ -->
+        <div class="tab-pane fade" id="tab-monitor">
+            <div class="row g-3 mb-3">
+                <div class="col-md-3">
+                    <label class="form-label small">选择服务</label>
+                    <select id="monServiceSel" class="form-select form-select-sm" onchange="monPickService()"></select>
+                </div>
+                <div class="col-md-9 text-end align-self-end">
+                    <button class="btn btn-outline-primary btn-sm" onclick="monRefresh()">立即刷新</button>
+                </div>
+            </div>
+            <div class="row g-3">
+                <div class="col-md-6"><div class="card card-section"><div class="card-body"><h6>CPU 使用率</h6><canvas id="chartCpu" height="120"></canvas></div></div></div>
+                <div class="col-md-6"><div class="card card-section"><div class="card-body"><h6>内存使用</h6><canvas id="chartMem" height="120"></canvas></div></div></div>
+                <div class="col-md-6"><div class="card card-section"><div class="card-body"><h6>QPS</h6><canvas id="chartQps" height="120"></canvas></div></div></div>
+                <div class="col-md-6"><div class="card card-section"><div class="card-body"><h6>平均响应时间 (ms)</h6><canvas id="chartRt" height="120"></canvas></div></div></div>
+            </div>
+            <div class="card card-section mt-3">
+                <div class="card-body">
+                    <h6>最近运行日志</h6>
+                    <pre id="logBox" class="log-box">- 选择服务后加载 -</pre>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<!-- 新建规则 Modal -->
+<div class="modal fade" id="ruleModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content"><div class="modal-header"><h5>新建规则</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+<div class="modal-body">
+<form id="ruleForm">
+<div class="mb-2"><label class="form-label small">名称</label><input class="form-control" name="name" required></div>
+<div class="mb-2"><label class="form-label small">描述</label><input class="form-control" name="description"></div>
+<div class="row">
+  <div class="col"><label class="form-label small">触发类型</label>
+    <select class="form-select" name="triggerType"><option>TIMER</option><option>DEVICE</option><option>WEBHOOK</option></select>
+  </div>
+  <div class="col"><label class="form-label small">动作类型</label>
+    <select class="form-select" name="actionType"><option>DEVICE</option><option>HTTP</option><option>NOTIFY</option></select>
+  </div>
+</div>
+<div class="mb-2 mt-2"><label class="form-label small">触发条件</label><input class="form-control" name="triggerCondition" placeholder="temperature > 30"></div>
+<div class="mb-2"><label class="form-label small">动作</label><input class="form-control" name="action" placeholder="turnOn(ac)"></div>
+<div class="row">
+  <div class="col"><label class="form-label small">频率</label>
+    <select class="form-select" name="frequencyLevel"><option>HIGH</option><option selected>MEDIUM</option><option>LOW</option></select>
+  </div>
+  <div class="col"><label class="form-label small">优先级</label><input type="number" class="form-control" name="priority" value="5"></div>
+</div>
+</form>
+</div>
+<div class="modal-footer"><button class="btn btn-primary" onclick="submitRule()">保存</button></div>
+</div></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/tap/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,92 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /tap
+
+spring:
+  application:
+    name: tap-platform
+  # H2 内嵌数据库,启动即用;切 MySQL 时改 url/username/password/driver-class-name
+  datasource:
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:mem:tapdb;MODE=MySQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    schema: classpath:schema.sql
+    data: classpath:data.sql
+    initialization-mode: always
+  h2:
+    console:
+      enabled: true
+      path: /h2
+  freemarker:
+    template-loader-path: classpath:/templates/
+    suffix: .ftl
+    charset: UTF-8
+
+# MyBatis-Plus
+mybatis-plus:
+  mapper-locations: classpath:/mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      id-type: auto
+
+# Dubbo
+dubbo:
+  application:
+    name: tap-platform
+    qos-enable: false
+    logger: slf4j
+  protocol:
+    name: dubbo
+    port: -1     # 自动选择端口
+  # 注册中心:本地无 ZooKeeper 时用 N/A;装了 ZK 改成 zookeeper://127.0.0.1:2181
+  registry:
+    address: N/A
+    # address: zookeeper://127.0.0.1:2181
+  consumer:
+    check: false
+    timeout: 3000
+  scan:
+    base-packages: com.seu.tap
+
+# Resilience4j 默认配置(每个服务可在 governor_config 表里覆盖)
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        failure-rate-threshold: 50
+        sliding-window-size: 10
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        register-health-indicator: true
+  ratelimiter:
+    configs:
+      default:
+        limit-for-period: 50
+        limit-refresh-period: 1s
+        timeout-duration: 500ms
+        register-health-indicator: true
+  retry:
+    configs:
+      default:
+        max-attempts: 3
+        wait-duration: 500ms
+
+# 平台自定义配置
+tap:
+  runtime:
+    base-dir: ./runtime
+    sources-dir: ./runtime/sources
+    classes-dir: ./runtime/classes
+    jars-dir: ./runtime/jars
+  package-prefix: com.seu.tap.generated
+
+logging:
+  level:
+    root: INFO
+    com.seu.tap: DEBUG
+    org.apache.dubbo: WARN
